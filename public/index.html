@@ -83,6 +83,26 @@ async function refresh(){const btn=$('refreshBtn');btn.style.transform='rotate(1
  throw new Error('No match data returned');}catch(e){errorText='Could not load matches from your server or the backup score provider. Check connection or try refresh.';$('statusText').textContent='Feed unavailable';$('statusText').classList.remove('connected');loaded=true;render();}
  btn.style.transform='';}
 
+
+/* ---- Live stream (Server-Sent Events) ---- */
+let streamOpen=false,es=null;
+function shapeLocal(m){const d=new Date(m.utc);return {...m,d:fmtD(d),t:fmtT(d),displayMinute:m.s==='live'?(m.paused?'HT':m.minute?m.minute+'\u2019':'LIVE'):''}}
+function applyStream(data){
+ const list=(data.matches||[]).map(shapeLocal);if(!list.length)return;
+ if(loaded&&MATCHES.length){const old=new Map(MATCHES.map(m=>[m.id,m]));for(const m of list){const o=old.get(m.id);if(o&&m.s==='live'&&(m.hs!==o.hs||m.as!==o.as)){toast('\u26BD GOAL! '+m.h+' '+m.hs+' \u2013 '+m.as+' '+m.a);break;}}}
+ MATCHES=list;errorText='';loaded=true;
+ $('updatedAt').textContent='Live \u00B7 '+fmtT(new Date(data.updated||Date.now()));
+ $('statusText').textContent='Live stream connected';$('statusText').classList.add('connected');
+ render();
+}
+function startStream(){
+ if(!('EventSource' in window))return;
+ es=new EventSource('/api/stream');
+ es.addEventListener('matches',e=>{streamOpen=true;try{applyStream(JSON.parse(e.data))}catch(_){}});
+ es.addEventListener('problem',()=>{streamOpen=false;});
+ es.onerror=()=>{streamOpen=false;$('statusText').textContent='Reconnecting\u2026';$('statusText').classList.remove('connected');refresh();/* polling fallback while EventSource retries */};
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){es&&es.close();es=null;streamOpen=false;}else if(!es){startStream();refresh();}});
 function filters(){const options=[['all','All'],['live','Live'],['up','Upcoming'],['ft','Results']];$('statusFilters').innerHTML=options.map(([v,l])=>`<button class="filter" type="button" aria-pressed="${statusFilter===v}" data-filter="${v}">${l}<span class="count">${v==='all'?MATCHES.length:MATCHES.filter(m=>m.s===v).length}</span></button>`).join('');$('statusFilters').querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{statusFilter=b.dataset.filter;render();});const competitions=['All',...new Set(MATCHES.map(m=>m.c).filter(Boolean))];$('competition').innerHTML=competitions.map(c=>`<option value="${esc(c)}">${c==='All'?'All competitions':esc(c)}</option>`).join('');if(competitions.includes(competitionFilter))$('competition').value=competitionFilter;else competitionFilter='All';}
 function leagues(){const all=[...new Set(MATCHES.map(m=>m.c).filter(Boolean))].slice(0,7);$('leagueList').innerHTML=all.length?all.map((c,i)=>`<a class="league" href="#scores" data-league="${esc(c)}"><span class="league-mark">${['⚽','🏆','✦','◈','◎','♜','✧'][i%7]}</span>${esc(c)}<span>›</span></a>`).join(''):'<div class="empty">Competition data will appear when the feed loads.</div>';$('leagueList').querySelectorAll('[data-league]').forEach(a=>a.onclick=()=>{competitionFilter=a.dataset.league;statusFilter='all';render();});}
 function highlights(){const done=MATCHES.filter(m=>m.s==='ft').sort((a,b)=>b.d.localeCompare(a.d)||b.t.localeCompare(a.t)).slice(0,4);$('highlightList').innerHTML=done.length?done.map(m=>`<a class="clip" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(m.h+' vs '+m.a+' highlights')}" style="--c1:${teamMeta(m.h)[1]};--c2:${teamMeta(m.a)[1]}"><span class="clip-art"><b>${esc(m.hs)} – ${esc(m.as)}</b></span><span class="clip-info"><strong>${esc(m.h)} vs ${esc(m.a)}</strong><span>${esc(m.c||'Football')} · Highlights</span></span><span class="play">▶</span></a>`).join(''):'<div class="empty">Completed matches and highlights appear here.</div>'}
@@ -96,5 +116,5 @@ $('mobileBackdrop')?.addEventListener('click',closeMobileNav);side?.querySelecto
 function applyTheme(theme){document.documentElement.dataset.theme=theme;document.querySelector('meta[name=theme-color]')?.setAttribute('content',theme==='dark'?'#0b1220':'#101b2b');try{localStorage.setItem('captainSportsTheme',theme)}catch{}$('themeBtn').textContent=theme==='dark'?'☀️':'🌙';$('themeBtn').title=theme==='dark'?'Switch to light mode':'Switch to dark mode';}
 let savedTheme='light';try{savedTheme=localStorage.getItem('captainSportsTheme')||'light'}catch{}applyTheme(savedTheme);
 $('themeBtn')?.addEventListener('click',()=>applyTheme(document.documentElement.dataset.theme==='dark'?'light':'dark'));
-$('search').addEventListener('input',e=>{query=e.target.value.toLowerCase().trim();render();});$('competition').addEventListener('change',e=>{competitionFilter=e.target.value;render();});$('refreshBtn').addEventListener('click',()=>{refresh();toast('Refreshing match feed…')});document.querySelectorAll('[data-filter-link]').forEach(a=>a.addEventListener('click',()=>{statusFilter=a.dataset.filterLink;render();}));const date=new Date();$('headerDate').textContent=date.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});$('todayDate').textContent=date.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'});$('year').textContent=date.getFullYear();render();refresh();setInterval(()=>{if(!document.hidden)refresh()},30000);
+$('search').addEventListener('input',e=>{query=e.target.value.toLowerCase().trim();render();});$('competition').addEventListener('change',e=>{competitionFilter=e.target.value;render();});$('refreshBtn').addEventListener('click',()=>{refresh();toast('Refreshing match feed…')});document.querySelectorAll('[data-filter-link]').forEach(a=>a.addEventListener('click',()=>{statusFilter=a.dataset.filterLink;render();}));const date=new Date();$('headerDate').textContent=date.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});$('todayDate').textContent=date.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'});$('year').textContent=date.getFullYear();render();refresh();startStream();setInterval(()=>{if(!document.hidden&&!streamOpen)refresh()},30000);
 </script></body></html>

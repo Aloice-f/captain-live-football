@@ -3,6 +3,13 @@
   "version": "1.0.0",
   "description": "Live football fixtures and highlights",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" }
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "git": "^0.1.5"
+  }
 }
