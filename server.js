@@ -1,4 +1,4 @@
-// Captain: serves the page, a cached /api/matches feed, and a live /api/stream (Server-Sent Events) from football-data.org
+// Captain: serves the page, a cached /api/matches feed, /api/standings league tables, and a live /api/stream (Server-Sent Events) from football-data.org
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -100,6 +100,49 @@ function handleStream(req, res) {
   req.on("close", () => { clearInterval(beat); clients.delete(res); });
 }
 
+// ---- League tables (standings) ----
+const STAND_MS = 10 * 60 * 1000; // standings change slowly: refresh every 10 minutes
+const KIND = { PL: "top4", PD: "top4", SA: "top4", FL1: "top4", BL1: "bl", CL: "ucl" };
+let stCache = { at: 0, data: null };
+let stBusy = null;
+const normRow = (t) => ({
+  pos: t.position,
+  team: t.team.shortName || t.team.name,
+  crest: t.team.crest || null,
+  p: t.playedGames, w: t.won, d: t.draw, l: t.lost,
+  gf: t.goalsFor, ga: t.goalsAgainst, gd: t.goalDifference, pts: t.points,
+  form: t.form ? String(t.form).split(",") : [],
+});
+
+async function getStandings() {
+  const now = Date.now();
+  if (stCache.data && now - stCache.at < STAND_MS) return stCache;
+  if (!KEY) throw new Error("FOOTBALL_DATA_KEY is not set");
+  if (stBusy) return stBusy;
+  stBusy = (async () => {
+    const tables = [];
+    for (const raw of COMPETITIONS.split(",")) {
+      const code = raw.trim();
+      if (!code) continue;
+      try {
+        const r = await fetch(`https://api.football-data.org/v4/competitions/${code}/standings`, { headers: { "X-Auth-Token": KEY } });
+        if (!r.ok) throw new Error(`answered ${r.status}`);
+        const j = await r.json();
+        const total = (j.standings || []).filter((x) => x.type === "TOTAL");
+        if (total.length) tables.push({
+          code, kind: KIND[code] || "none", name: j.competition?.name || code,
+          groups: total.map((x) => ({ group: x.group && x.group !== "null" ? String(x.group).replace(/_/g, " ") : null, rows: x.table.map(normRow) })),
+        });
+      } catch (e) { console.error("standings " + code + ":", e.message); }
+      await new Promise((ok) => setTimeout(ok, 800)); // stay under the free 10 requests/minute limit
+    }
+    if (tables.length) stCache = { at: Date.now(), data: tables };
+    else if (!stCache.data) throw new Error("No standings available");
+    return stCache;
+  })().finally(() => { stBusy = null; });
+  return stBusy;
+}
+
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
 
 http.createServer(async (req, res) => {
@@ -111,6 +154,18 @@ http.createServer(async (req, res) => {
       const c = await getMatches();
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "public, max-age=15" });
       res.end(JSON.stringify({ updated: c.at, matches: c.data }));
+    } catch (e) {
+      console.error(e.message);
+      res.writeHead(502, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+  if (pathname === "/api/standings") {
+    try {
+      const c = await getStandings();
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" });
+      res.end(JSON.stringify({ updated: c.at, tables: c.data }));
     } catch (e) {
       console.error(e.message);
       res.writeHead(502, { "Content-Type": "application/json" });
