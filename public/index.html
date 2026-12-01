@@ -52,6 +52,7 @@
 .form{display:inline-flex;gap:3px}.form i{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font:800 9px Manrope;font-style:normal;color:#fff;background:#94a3b8}.form i.W{background:var(--green)}.form i.L{background:var(--red)}.form i.D{background:#94a3b8}
 .lt-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;color:var(--muted);font-size:12px}.lt-legend span:before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
 .tbl.lt .t-team{justify-content:flex-start;text-align:left}@media(max-width:650px){.tbl.lt .hide-sm{display:none}.tbl.lt{min-width:0}}
+.league-list{max-height:360px;overflow-y:auto}
 </style>
 </head>
 <body>
@@ -133,7 +134,7 @@ function startStream(){
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden){es&&es.close();es=null;streamOpen=false;}else if(!es){startStream();refresh();}});
 function filters(){const options=[['all','All'],['live','Live'],['up','Upcoming'],['ft','Results']];$('statusFilters').innerHTML=options.map(([v,l])=>`<button class="filter" type="button" aria-pressed="${statusFilter===v}" data-filter="${v}">${l}<span class="count">${v==='all'?MATCHES.length:MATCHES.filter(m=>m.s===v).length}</span></button>`).join('');$('statusFilters').querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{statusFilter=b.dataset.filter;render();});const competitions=['All',...new Set(MATCHES.map(m=>m.c).filter(Boolean))];$('competition').innerHTML=competitions.map(c=>`<option value="${esc(c)}">${c==='All'?'All competitions':esc(c)}</option>`).join('');if(competitions.includes(competitionFilter))$('competition').value=competitionFilter;else competitionFilter='All';}
-function leagues(){const all=[...new Set(MATCHES.map(m=>m.c).filter(Boolean))].slice(0,7);$('leagueList').innerHTML=all.length?all.map((c,i)=>`<a class="league" href="#scores" data-league="${esc(c)}"><span class="league-mark">${['⚽','🏆','✦','◈','◎','♜','✧'][i%7]}</span>${esc(c)}<span>›</span></a>`).join(''):'<div class="empty">Competition data will appear when the feed loads.</div>';$('leagueList').querySelectorAll('[data-league]').forEach(a=>a.onclick=()=>{competitionFilter=a.dataset.league;statusFilter='all';render();});}
+function leagues(){const all=[...new Set(MATCHES.map(m=>m.c).filter(Boolean))];$('leagueList').innerHTML=all.length?all.map((c,i)=>`<a class="league" href="#scores" data-league="${esc(c)}"><span class="league-mark">${['⚽','🏆','✦','◈','◎','♜','✧'][i%7]}</span>${esc(c)}<span>›</span></a>`).join(''):'<div class="empty">Competition data will appear when the feed loads.</div>';$('leagueList').querySelectorAll('[data-league]').forEach(a=>a.onclick=()=>{competitionFilter=a.dataset.league;statusFilter='all';render();});}
 function highlights(){const done=MATCHES.filter(m=>m.s==='ft').sort((a,b)=>b.d.localeCompare(a.d)||b.t.localeCompare(a.t)).slice(0,4);$('highlightList').innerHTML=done.length?done.map(m=>`<a class="clip" target="_blank" rel="noopener noreferrer" href="https://www.youtube.com/results?search_query=${encodeURIComponent(m.h+' vs '+m.a+' highlights')}" style="--c1:${teamMeta(m.h)[1]};--c2:${teamMeta(m.a)[1]}"><span class="clip-art"><b>${esc(m.hs)} – ${esc(m.as)}</b></span><span class="clip-info"><strong>${esc(m.h)} vs ${esc(m.a)}</strong><span>${esc(m.c||'Football')} · Highlights</span></span><span class="play">▶</span></a>`).join(''):'<div class="empty">Completed matches and highlights appear here.</div>'}
 /* ---- Fixtures & Results tables ---- */
 const TBL_LIMIT=40;let fixAll=false,resAll=false;
@@ -171,18 +172,27 @@ $('themeBtn')?.addEventListener('click',()=>applyTheme(document.documentElement.
 $('search').addEventListener('input',e=>{query=e.target.value.toLowerCase().trim();render();});$('competition').addEventListener('change',e=>{competitionFilter=e.target.value;render();});$('refreshBtn').addEventListener('click',()=>{refresh();toast('Refreshing match feed…')});document.querySelectorAll('[data-filter-link]').forEach(a=>a.addEventListener('click',()=>{statusFilter=a.dataset.filterLink;render();}));const date=new Date();$('headerDate').textContent=date.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});$('todayDate').textContent=date.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'});$('year').textContent=date.getFullYear();render();refresh();startStream();setInterval(()=>{if(!document.hidden&&!streamOpen)refresh()},30000);
 /* ---- League tables ---- */
 let STAND=[],standPick='',standLoaded=false;
-const ESPN_KIND={'eng.1':'top4','esp.1':'top4','ita.1':'top4','fra.1':'top4','ger.1':'bl','uefa.champions':'ucl'};
+const ESPN_KIND={'eng.1':'top4','esp.1':'top4','ita.1':'top4','fra.1':'top4','ger.1':'bl','uefa.champions':'ucl','uefa.europa':'ucl','usa.1':'mls'};
 function zone(kind,pos,n){
  if(kind==='top4')return pos<=4?'cl':pos>n-3?'rel':'';
  if(kind==='bl')return pos<=4?'cl':pos===n-2?'po':pos>n-2?'rel':'';
  if(kind==='ucl')return pos<=8?'cl':pos<=24?'po':'rel';
+ if(kind==='mls')return pos<=9?'cl':'';
+ if(kind==='champ')return pos<=2?'cl':pos<=6?'po':pos>n-3?'rel':'';
+ if(kind==='rel2po')return pos===n-2?'po':pos>n-2?'rel':'';
+ if(kind==='rel3')return pos>n-3?'rel':'';
+ if(kind==='rel4')return pos>n-4?'rel':'';
  return'';
 }
 function legendFor(kind){
- if(kind==='top4')return[['Champions League','var(--green)'],['Relegation','var(--red)']];
- if(kind==='bl')return[['Champions League','var(--green)'],['Relegation play-off','var(--gold)'],['Relegation','var(--red)']];
- if(kind==='ucl')return[['Last 16 (top 8)','var(--green)'],['Knockout play-offs (9–24)','var(--gold)'],['Eliminated','var(--red)']];
- return[];
+ const G='var(--green)',Y='var(--gold)',R='var(--red)';
+ return({top4:[['Champions League',G],['Relegation',R]],
+  bl:[['Champions League',G],['Relegation play-off',Y],['Relegation',R]],
+  ucl:[['Last 16 (top 8)',G],['Knockout play-offs (9–24)',Y],['Eliminated',R]],
+  mls:[['Playoff places (top 9 in conference)',G]],
+  champ:[['Promotion',G],['Promotion play-offs',Y],['Relegation',R]],
+  rel2po:[['Relegation play-off',Y],['Relegation',R]],
+  rel3:[['Relegation',R]],rel4:[['Relegation',R]]})[kind]||[];
 }
 async function fetchESPNStandings(){
  const out=[];
@@ -208,8 +218,8 @@ function renderStandings(){
  $('ltTabs').innerHTML=STAND.map(t=>`<button type="button" class="lt-tab" aria-pressed="${t.code===standPick}" data-lt="${esc(t.code)}">${esc(t.name)}</button>`).join('');
  $('ltTabs').querySelectorAll('[data-lt]').forEach(b=>b.onclick=()=>{standPick=b.dataset.lt;renderStandings()});
  const t=STAND.find(x=>x.code===standPick);
- $('ltBody').innerHTML=t.groups.map(g=>{const n=g.rows.length;return(g.group?`<div class="lt-group">${esc(g.group)}</div>`:'')+`<table class="tbl lt"><thead><tr><th class="n">#</th><th>Club</th><th class="n">P</th><th class="n">W</th><th class="n">D</th><th class="n">L</th><th class="n hide-sm">GF</th><th class="n hide-sm">GA</th><th class="n">GD</th><th class="n">Pts</th><th class="hide-sm">Form</th></tr></thead><tbody>${g.rows.map(r=>`<tr><td class="n"><span class="pos ${t.groups.length>1?'':zone(t.kind,r.pos,n)}">${esc(r.pos)}</span></td><td><div class="t-team">${teamBadge(r.team,r.crest)}<span>${esc(r.team)}</span></div></td><td class="n">${esc(r.p)}</td><td class="n">${esc(r.w)}</td><td class="n">${esc(r.d)}</td><td class="n">${esc(r.l)}</td><td class="n hide-sm">${esc(r.gf)}</td><td class="n hide-sm">${esc(r.ga)}</td><td class="n">${r.gd>0?'+':''}${esc(r.gd)}</td><td class="n pts">${esc(r.pts)}</td><td class="hide-sm"><span class="form">${(r.form||[]).slice(-5).map(f=>`<i class="${esc(f)}">${esc(f)}</i>`).join('')}</span></td></tr>`).join('')}</tbody></table>`}).join('');
- $('ltLegend').innerHTML=t.groups.length>1?'':legendFor(t.kind).map(([l,c])=>`<span style="--c:${c}">${l}</span>`).join('');
+ $('ltBody').innerHTML=t.groups.map(g=>{const n=g.rows.length;return(g.group?`<div class="lt-group">${esc(g.group)}</div>`:'')+`<table class="tbl lt"><thead><tr><th class="n">#</th><th>Club</th><th class="n">P</th><th class="n">W</th><th class="n">D</th><th class="n">L</th><th class="n hide-sm">GF</th><th class="n hide-sm">GA</th><th class="n">GD</th><th class="n">Pts</th><th class="hide-sm">Form</th></tr></thead><tbody>${g.rows.map(r=>`<tr><td class="n"><span class="pos ${t.groups.length>1&&t.kind!=='mls'?'':zone(t.kind,r.pos,n)}">${esc(r.pos)}</span></td><td><div class="t-team">${teamBadge(r.team,r.crest)}<span>${esc(r.team)}</span></div></td><td class="n">${esc(r.p)}</td><td class="n">${esc(r.w)}</td><td class="n">${esc(r.d)}</td><td class="n">${esc(r.l)}</td><td class="n hide-sm">${esc(r.gf)}</td><td class="n hide-sm">${esc(r.ga)}</td><td class="n">${r.gd>0?'+':''}${esc(r.gd)}</td><td class="n pts">${esc(r.pts)}</td><td class="hide-sm"><span class="form">${(r.form||[]).slice(-5).map(f=>`<i class="${esc(f)}">${esc(f)}</i>`).join('')}</span></td></tr>`).join('')}</tbody></table>`}).join('');
+ $('ltLegend').innerHTML=t.groups.length>1&&t.kind!=='mls'?'':legendFor(t.kind).map(([l,c])=>`<span style="--c:${c}">${l}</span>`).join('');
 }
 loadStandings();setInterval(()=>{if(!document.hidden){STAND=[];loadStandings()}},10*60*1000);
 </script></body></html>
