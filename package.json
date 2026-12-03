@@ -9,7 +9,5 @@
   "engines": {
     "node": ">=18"
   },
-  "dependencies": {
-    "git": "^0.1.5"
-  }
+  "dependencies": {}
 }
